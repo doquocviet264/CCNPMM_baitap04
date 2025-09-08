@@ -22,7 +22,7 @@ webAPI.get("/", getHomepage);
 app.use("/api", webAPI);
 //khai báo route cho API
 app.use('/v1/api/', apiRoutes);
-
+app.use('/api/products', require('./routes/productRoutes'));
 (async () => {
     try {
         //kết nối database using mongoose
