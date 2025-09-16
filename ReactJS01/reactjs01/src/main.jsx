@@ -8,8 +8,9 @@ import RegisterPage from "./pages/register";
 import LoginPage from "./pages/login";
 import UserPage from "./pages/user";
 import HomePage from "./pages/home"; 
- // Import thêm HomePage
-import CategorySelector from "./pages/CategorySelector";
+import ProductListPage from "./pages/ProductPage"
+import './index.css';
+
 ReactDOM.createRoot(document.getElementById("root")).render(
   <React.StrictMode>
     <AuthWrapper>
@@ -20,7 +21,7 @@ ReactDOM.createRoot(document.getElementById("root")).render(
             <Route path="users" element={<UserPage />} />
             <Route path="register" element={<RegisterPage />} />
             <Route path="login" element={<LoginPage />} />
-            <Route path="product" element={<CategorySelector />} />
+            <Route path="product" element={<ProductListPage />} />
           </Route>
         </Routes>
       </BrowserRouter>

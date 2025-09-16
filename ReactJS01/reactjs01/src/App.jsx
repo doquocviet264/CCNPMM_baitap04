@@ -20,7 +20,7 @@ function App() {
           user: {},
         });
         setAppLoading(false);
-        return; // dừng luôn, không gọi API
+        return; 
       }
 
       try {

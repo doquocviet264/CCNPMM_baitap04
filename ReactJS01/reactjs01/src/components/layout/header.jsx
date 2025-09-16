@@ -16,6 +16,11 @@ const Header = () => {
             key: 'home',
             icon: <HomeOutlined />,
         },
+        {
+        label: <Link to={"/product"}>Products</Link>, // <-- thêm menu này
+        key: 'product',
+        icon: <UsergroupAddOutlined />, // bạn có thể đổi icon nếu muốn
+        },
         ...(auth.isAuthenticated ? [
             {
                 label: <Link to={"/users"}>Users</Link>,

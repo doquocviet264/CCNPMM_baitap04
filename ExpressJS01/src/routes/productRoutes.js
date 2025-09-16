@@ -1,15 +1,9 @@
-// routes/productRoutes.js
 const express = require('express');
 const router = express.Router();
-const { getProductsByCategory, searchProducts, syncMongoToElastic } = require('../controllers/productController');
+const productController = require('../controllers/productController');
 
-// Route cho chức năng 1
-router.get('/category/:categorySlug', getProductsByCategory);
-
-// Route cho chức năng 2
-router.get('/search', searchProducts);
-
-// Route tiện ích (chạy 1 lần để đồng bộ)
-router.post('/sync', syncMongoToElastic);
+router.use(productController.initSeed); // Chạy seeding khi khởi động route
+router.get('/', productController.getProducts);
+router.post('/', productController.createProduct);
 
 module.exports = router;

@@ -1,162 +1,166 @@
-// controllers/productController.js
 const Product = require('../models/Product');
-const Category = require('../models/Category');
-const esClient = require('../config/elastic');
+const elasticClient = require('../config/elasticsearch');
 
-// ... (thêm hàm searchProducts ở bước sau)
-
-// @desc    Lấy sản phẩm theo danh mục với phân trang
-// @route   GET /api/products/category/:categorySlug
-// @access  Public
-exports.getProductsByCategory = async (req, res) => {
-    try {
-        const { categorySlug } = req.params;
-        const page = parseInt(req.query.page) || 1;
-        const limit = parseInt(req.query.limit) || 10;
-        const skip = (page - 1) * limit;
-
-        const category = await Category.findOne({ slug: categorySlug });
-        if (!category) {
-            return res.status(404).json({ msg: 'Category not found' });
+const seedProducts = async () => {
+  try {
+    const count = await Product.countDocuments();
+    if (count === 0) {
+      const sampleProducts = [
+        { name: "Áo Thun Đen", category: "Quần Áo", price: 200000, views: 150 },
+        { name: "Quần Jeans Xanh", category: "Quần Áo", price: 500000, views: 300 },
+        { name: "Laptop Dell XPS", category: "Điện Tử", price: 15000000, views: 500 },
+        { name: "Tai Nghe Bluetooth", category: "Điện Tử", price: 800000, views: 200 },
+        { name: "Giày Sneaker Trắng", category: "Giày Dép", price: 1200000, views: 400 },
+        { name: "Áo Khoác Hoodie", category: "Quần Áo", price: 700000, views: 250 },
+        { name: "Điện Thoại iPhone", category: "Điện Tử", price: 20000000, views: 600 },
+        { name: "Sandal Nữ", category: "Giày Dép", price: 300000, views: 180 },
+      ];
+      
+      const products = await Product.insertMany(sampleProducts);
+      
+      // Index tất cả sản phẩm vào Elasticsearch
+      const body = products.flatMap(product => [
+        { index: { _index: 'products', _id: product._id.toString() } },
+        {
+          name: product.name,
+          category: product.category,
+          price: product.price,
+          views: product.views
         }
+      ]);
 
-        const products = await Product.find({ category: category._id })
-            .sort({ createdAt: -1 })
-            .skip(skip)
-            .limit(limit);
-
-        const totalProducts = await Product.countDocuments({ category: category._id });
-        const totalPages = Math.ceil(totalProducts / limit);
-
-        res.json({
-            products,
-            currentPage: page,
-            totalPages,
-            totalProducts,
-        });
-    } catch (err) {
-        console.error(err.message);
-        res.status(500).send('Server Error');
+      await elasticClient.bulk({ refresh: true, body });
+      console.log('Dữ liệu mẫu đã được thêm vào database và Elasticsearch.');
     }
-};
-// ... (hàm getProductsByCategory ở trên)
-
-// @desc    Tìm kiếm và lọc sản phẩm
-// @route   GET /api/products/search
-// @access  Public
-exports.searchProducts = async (req, res) => {
-    try {
-        const { q, category, minPrice, maxPrice, hasPromotion, sortBy, page = 1, limit = 10 } = req.query;
-
-        const elasticQuery = {
-            bool: {
-                must: [],
-                filter: [],
-            },
-        };
-
-        // 1. Fuzzy Search
-        if (q) {
-            elasticQuery.bool.must.push({
-                multi_match: {
-                    query: q,
-                    fields: ['name^3', 'description'], // Ưu tiên tên sản phẩm hơn
-                    fuzziness: 'AUTO',
-                },
-            });
-        } else {
-             elasticQuery.bool.must.push({ match_all: {} });
-        }
-
-
-        // 2. Filtering
-        if (category) {
-            elasticQuery.bool.filter.push({ term: { 'category.slug.keyword': category } });
-        }
-        if (minPrice || maxPrice) {
-            const priceRange = {};
-            if (minPrice) priceRange.gte = parseFloat(minPrice);
-            if (maxPrice) priceRange.lte = parseFloat(maxPrice);
-            elasticQuery.bool.filter.push({ range: { price: priceRange } });
-        }
-        if (hasPromotion) {
-            elasticQuery.bool.filter.push({ term: { hasPromotion: hasPromotion === 'true' } });
-        }
-
-        // 3. Sorting
-        let sort = [{ _score: { order: 'desc' } }]; // Mặc định sắp xếp theo độ liên quan
-        if (sortBy) {
-            if (sortBy === 'price_asc') sort = [{ price: { order: 'asc' } }];
-            if (sortBy === 'price_desc') sort = [{ price: { order: 'desc' } }];
-            if (sortBy === 'views_desc') sort = [{ views: { order: 'desc' } }];
-            if (sortBy === 'latest') sort = [{ createdAt: { order: 'desc' } }];
-        }
-
-        const { body } = await esClient.search({
-            index: 'products', // Tên index trong Elasticsearch
-            from: (page - 1) * limit,
-            size: limit,
-            body: {
-                query: elasticQuery,
-                sort: sort,
-            },
-        });
-        
-        const hits = body.hits.hits;
-        const total = body.hits.total.value;
-        const products = hits.map(item => item._source);
-
-        res.json({
-            products,
-            totalProducts: total,
-            totalPages: Math.ceil(total / limit),
-            currentPage: parseInt(page),
-        });
-
-    } catch (err) {
-        console.error('Elasticsearch error:', err.meta ? err.meta.body : err);
-        res.status(500).send('Server Error');
-    }
+  } catch (error) {
+    console.error('Lỗi khi thêm dữ liệu mẫu:', error.message);
+  }
 };
 
-// Hàm tiện ích để đồng bộ dữ liệu từ MongoDB sang Elasticsearch
-// Bạn có thể tạo một route riêng để gọi hàm này khi cần
-exports.syncMongoToElastic = async (req, res) => {
-    try {
-        console.log('Starting data sync to Elasticsearch...');
-        const products = await Product.find().populate('category', 'name slug');
+exports.initSeed = async (req, res, next) => {
+  await seedProducts();
+  next();
+};
 
-        if (products.length === 0) {
-            return res.status(200).send('No products to sync.');
+exports.getProducts = async (req, res) => {
+  try {
+    const { search, category, minPrice, maxPrice, sortBy, page = 1, limit = 10 } = req.query;
+
+    let elasticQuery = {
+      index: 'products',
+      from: (page - 1) * limit,
+      size: parseInt(limit)
+    };
+
+    // Xây dựng query cho Elasticsearch
+    const mustClauses = [];
+    const filterClauses = [];
+
+    // Tìm kiếm full-text
+    if (search) {
+      mustClauses.push({
+        multi_match: {
+          query: search,
+          fields: ['name^3', 'category^2'], // Boost điểm cho name và category
+          fuzziness: 'AUTO' // Tìm kiếm gần đúng
         }
-
-        const body = products.flatMap(doc => {
-            const productObject = doc.toObject();
-            return [
-                { index: { _index: 'products', _id: productObject._id.toString() } },
-                {
-                    ...productObject,
-                    // Đảm bảo dữ liệu category được phẳng hóa để filter
-                    category: {
-                        _id: productObject.category._id,
-                        name: productObject.category.name,
-                        slug: productObject.category.slug,
-                    }
-                }
-            ];
-        });
-
-        const { body: bulkResponse } = await esClient.bulk({ refresh: true, body });
-
-        if (bulkResponse.errors) {
-            console.error('Failed to sync some documents.');
-        } else {
-            console.log(`${products.length} documents synced successfully.`);
-        }
-
-        res.status(200).send('Sync completed.');
-    } catch (err) {
-        console.error('Sync error:', err);
-        res.status(500).send('Failed to sync data.');
+      });
     }
+
+    // Lọc theo category
+    if (category) {
+      filterClauses.push({
+        term: { category: category.toLowerCase() }
+      });
+    }
+
+    // Lọc theo khoảng giá
+    if (minPrice || maxPrice) {
+      const priceRange = {};
+      if (minPrice) priceRange.gte = parseFloat(minPrice);
+      if (maxPrice) priceRange.lte = parseFloat(maxPrice);
+      
+      filterClauses.push({
+        range: { price: priceRange }
+      });
+    }
+
+    // Xây dựng body query
+    if (mustClauses.length > 0 || filterClauses.length > 0) {
+      elasticQuery.body = {
+        query: {
+          bool: {
+            must: mustClauses,
+            filter: filterClauses
+          }
+        }
+      };
+    }
+
+    // Sắp xếp
+    if (sortBy === 'views') {
+      elasticQuery.body = elasticQuery.body || {};
+      elasticQuery.body.sort = [{ views: { order: 'desc' } }];
+    } else if (sortBy === 'price') {
+      elasticQuery.body = elasticQuery.body || {};
+      elasticQuery.body.sort = [{ price: { order: 'asc' } }];
+    }
+
+    // Thực hiện tìm kiếm
+    const result = await elasticClient.search(elasticQuery);
+
+    // Lấy thông tin chi tiết từ MongoDB
+    const productIds = result.hits.hits.map(hit => hit._id);
+    const products = await Product.find({
+      _id: { $in: productIds }
+    });
+
+    res.status(200).json({
+      products,
+      total: result.hits.total.value,
+      page: parseInt(page),
+      totalPages: Math.ceil(result.hits.total.value / limit)
+    });
+
+  } catch (error) {
+    console.error('Elasticsearch search error:', error);
+    res.status(500).json({ message: 'Lỗi server', error: error.message });
+  }
+};
+
+exports.createProduct = async (req, res) => {
+  try {
+    const { name, category, price, views } = req.body;
+    const product = new Product({ name, category, price, views: views || 0 });
+    await product.save();
+    res.status(201).json(product);
+  } catch (error) {
+    res.status(400).json({ message: 'Lỗi khi tạo sản phẩm', error: error.message });
+  }
+};
+
+// Tạo index và mapping cho Elasticsearch
+exports.initElasticsearchIndex = async () => {
+  try {
+    const indexExists = await elasticClient.indices.exists({ index: 'products' });
+    
+    if (!indexExists) {
+      await elasticClient.indices.create({
+        index: 'products',
+        body: {
+          mappings: {
+            properties: {
+              name: { type: 'text', analyzer: 'standard' },
+              category: { type: 'keyword' },
+              price: { type: 'float' },
+              views: { type: 'integer' }
+            }
+          }
+        }
+      });
+      console.log('Elasticsearch index created');
+    }
+  } catch (error) {
+    console.error('Error creating Elasticsearch index:', error);
+  }
 };
